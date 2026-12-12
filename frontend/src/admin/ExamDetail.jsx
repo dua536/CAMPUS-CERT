@@ -29,7 +29,7 @@ export default function ExamDetail() {
   const [exam, setExam] = useState(null);
   const [candidates, setCandidates] = useState([]);
   const [eligible, setEligible] = useState([]);
-  const [selected, setSelected] = useState("");
+    const [selectedIds, setSelectedIds] = useState([]); // multi-select for candidate assignment
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [error, setError] = useState("");
@@ -94,12 +94,21 @@ export default function ExamDetail() {
 
   async function handleAssign(e) {
     e.preventDefault();
-    if (!selected) {
+    if (selectedNow.length === 0) {
       setError("Select a student to assign.");
       return;
     }
-    await runAction("assign", () => assignExamCandidates(examId, [selected]), "Candidate assigned.");
-    setSelected("");
+    if (overCapacity) {
+      setError(`Only ${Math.max(seatsLeft, 0)} seat(s) are left in this exam. Deselect some students before assigning.`);
+      return;
+    }
+    const ids = selectedNow;
+    await runAction(
+      "assign",
+      () => assignExamCandidates(examId, ids),
+      ids.length === 1 ? "Candidate assigned." : `${ids.length} candidates assigned.`
+    );
+    setSelectedIds([]);
   }
 
   async function handleDelete() {
@@ -123,6 +132,11 @@ export default function ExamDetail() {
 
   const assignedIds = new Set(candidates.map((item) => item.id));
   const available = eligible.filter((item) => !assignedIds.has(item.id));
+    // Only ids that are still eligible and unassigned count (no duplicates, no other org, no inactive).
+  const selectedNow = selectedIds.filter((id) => available.some((item) => item.id === id));
+  const seatsLeft = exam.max_students - candidates.length; // max_students = assigned candidates
+  const overCapacity = selectedNow.length > seatsLeft;
+  const allSelected = available.length > 0 && available.every((item) => selectedNow.includes(item.id));
   const canConfigure = exam.status === "DRAFT" || exam.status === "SCHEDULED";
   const distribution = Object.entries(exam.distribution || {});
   const paperIsEmpty = exam.paper_question_count === 0 && distribution.length === 0;
@@ -304,31 +318,41 @@ export default function ExamDetail() {
           themselves are created by Member 4 when a student starts the exam.
         </p>
         {exam.status !== "ARCHIVED" && (
-          <form className="admin-actions" onSubmit={handleAssign} style={{ marginBottom: 16 }}>
-            <select
-  value={selected}
-  onChange={(e) => setSelected(e.target.value)}
-  style={{
-    minWidth: 260,
-    padding: "10px 12px",
-    borderRadius: 11,
-    border: "1px solid #cfd6de",
-    backgroundColor: "#ffffff",
-    color: "#1c2430",
-    colorScheme: "light",
-    fontSize: 14,
-    cursor: "pointer",
-  }}
->
-              <option value="">Select a student</option>
+            <form onSubmit={handleAssign} style={{ marginBottom: 16 }}>
+            <div style={{ border: "1px solid #cfd6de", borderRadius: 11, backgroundColor: "#ffffff", padding: "8px 12px", maxHeight: 260, overflowY: "auto", marginBottom: 10 }}>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 600, padding: "6px 0", borderBottom: "1px solid #eef1f5", marginBottom: 4 }}>
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  disabled={available.length === 0}
+                  onChange={(ev) => setSelectedIds(ev.target.checked ? available.map((item) => item.id) : [])}
+                />
+                Select All ({available.length})
+              </label>
               {available.map((student) => (
-                <option key={student.id} value={student.id}>
+                <label key={student.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "5px 0", fontSize: 14 }}>
+                  <input
+                    type="checkbox"
+                    checked={selectedNow.includes(student.id)}
+                    onChange={(ev) =>
+                      setSelectedIds((current) =>
+                        ev.target.checked
+                          ? [...new Set([...current, student.id])]
+                          : current.filter((id) => id !== student.id)
+                      )
+                    }
+                  />
                   {student.full_name} ({student.email})
-                </option>
+                </label>
               ))}
-            </select>
-            <button type="submit" className="admin-btn" disabled={busy === "assign" || available.length === 0}>
-              Assign
+            </div>
+            {overCapacity && (
+              <div className="admin-alert error" style={{ marginBottom: 10 }}>
+                {selectedNow.length} selected, but only {Math.max(seatsLeft, 0)} seat(s) are left (max students: {exam.max_students}, already assigned: {candidates.length}). Deselect {selectedNow.length - Math.max(seatsLeft, 0)} student(s).
+              </div>
+            )}
+            <button type="submit" className="admin-btn" disabled={busy === "assign" || selectedNow.length === 0 || overCapacity}>
+              Assign selected ({selectedNow.length})
             </button>
           </form>
         )}

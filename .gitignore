@@ -33,3 +33,5 @@ build/
 *.pid
 .venv312/
 CampusCert-source.zip
+.env.backup
+*.backup

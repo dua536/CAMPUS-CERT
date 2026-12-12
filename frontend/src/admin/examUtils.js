@@ -11,17 +11,25 @@ export function statusLabel(status) {
   return labels[status] || status;
 }
 
+// The backend stores times as UTC but sends them without a "Z" (e.g. "2026-11-20T07:25:00").
+// Without the Z the browser reads them as local time, so they show 5 hours early in PKT.
+export function parseServerDate(value) {
+  if (!value) return null;
+  const text = String(value);
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(text);
+  const date = new Date(hasZone ? text : `${text}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function formatDateTime(value) {
-  if (!value) return "Not set";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Not set";
+  const date = parseServerDate(value);
+  if (!date) return "Not set";
   return date.toLocaleString();
 }
 
 export function toDateTimeLocal(value) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
+  const date = parseServerDate(value);
+  if (!date) return "";
   const pad = (n) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
